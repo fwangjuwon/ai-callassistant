@@ -146,6 +146,13 @@ def _mentions(spoken: str, product_name: str) -> bool:
     return any(token in spoken for token in _tokens(product_name))
 
 
+def _mask_names(caller_id: str, text: str) -> str:
+    """이 번호로 등록된 이름은 외부 모델에 보내기 전에 가린다."""
+    for customer in tools.lookup_customers(caller_id):
+        text = re.sub(r"\s*".join(customer["name"]), "OOO", text)
+    return text
+
+
 def _start_orders(session: Session) -> str:
     orders = tools.list_orders(session.customer_id)
     if not orders:

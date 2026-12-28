@@ -1,12 +1,14 @@
 """REST + WebSocket 서버. 세션은 메모리에만 둔다 (데모용)."""
+import itertools
 import os
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 
@@ -21,9 +23,17 @@ def _load_env() -> None:
 
 _load_env()
 
-from app import agent  # noqa: E402
+import httpx  # noqa: E402
 
-app = FastAPI(title="emma cs agent (mock)")
+from app import agent, tts  # noqa: E402
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    tts.prewarm()
+    yield
+
+
+app = FastAPI(title="emma cs agent (mock)", lifespan=_lifespan)
 # 기본은 이 PC의 다른 포트에서 띄운 UI만 허용. 다른 주소면 CORS_ORIGIN_REGEX로 지정.
 app.add_middleware(
     CORSMiddleware,
@@ -50,6 +60,7 @@ def _handoff(session: agent.Session) -> dict | None:
 
 
 def _view(session_id: str, session: agent.Session, text: str) -> dict:
+    session.last_reply = text
     return {"session_id": session_id, "reply": text, "state": session.state,
             "done": session.done, "handoff": _handoff(session)}
 
@@ -77,6 +88,33 @@ def post_message(session_id: str, body: Message) -> dict:
     if session is None:
         raise HTTPException(404, "session not found")
     return _view(session_id, session, agent.reply(session, body.text))
+
+
+def _audio(text: str) -> StreamingResponse:
+    if not tts.enabled():
+        raise HTTPException(503, "tts unavailable")
+    chunks = tts.stream(text)
+    try:
+        first = next(chunks)  # 실패를 200 응답 전에 알아낸다
+    except (StopIteration, httpx.HTTPError, ValueError) as error:
+        raise HTTPException(502, "tts failed") from error
+    return StreamingResponse(itertools.chain([first], chunks), media_type="audio/L16;rate=24000")
+
+
+# 임의의 문장은 받지 않는다: 세션의 마지막 답변과 고정 문구만 읽는다
+@app.get("/sessions/{session_id}/audio")
+def session_audio(session_id: str) -> StreamingResponse:
+    session = SESSIONS.get(session_id)
+    if session is None or not session.last_reply:
+        raise HTTPException(404, "session not found")
+    return _audio(session.last_reply)
+
+
+@app.get("/audio/{key}")
+def fixed_audio(key: str) -> StreamingResponse:
+    if key not in tts.FIXED:
+        raise HTTPException(404, "unknown phrase")
+    return _audio(tts.FIXED[key])
 
 
 @app.websocket("/ws")

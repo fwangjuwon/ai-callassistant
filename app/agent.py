@@ -18,6 +18,7 @@ class Session:
     order_id: str | None = None
     misses: int = 0
     escalation: dict | None = None
+    last_reply: str = ""
     history: list[str] = field(default_factory=list)
 
     @property

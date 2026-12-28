@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agent, tools
+from app import agent, tools, tts
 from app.main import app
 
 
@@ -131,3 +131,19 @@ def test_registered_name_is_masked_before_llm(monkeypatch):
 
 def test_demo_page_is_served():
     assert "통화 시작" in TestClient(app).get("/").text
+
+
+def test_audio_reads_only_session_reply_and_fixed_phrases(monkeypatch):
+    spoken = []
+    monkeypatch.setattr(tts, "enabled", lambda: True)
+    monkeypatch.setattr(tts, "stream", lambda text: iter([spoken.append(text) or b"\\x00\\x00"]))
+    client = TestClient(app)
+    sid = client.post("/sessions", json={"caller_id": phone(1)}).json()["session_id"]
+    assert client.get(f"/sessions/{sid}/audio").content == b"\\x00\\x00"
+    assert client.get("/audio/ack").status_code == 200
+    assert client.get("/audio/anything").status_code == 404
+    assert spoken == [agent.greet(), "네."]
+
+
+def test_fixed_greeting_matches_agent():
+    assert tts.FIXED["greet"] == agent.greet()

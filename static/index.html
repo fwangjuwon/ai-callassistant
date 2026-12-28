@@ -28,6 +28,7 @@ button,select,input{font-size:15px;padding:6px 10px;margin:4px 2px}
 <div id="log" aria-live="polite"></div>
 <button id="mic" disabled>🎤 말하기</button>
 <button id="stop">⏹ 말 끊기</button>
+<label><input type="checkbox" id="cloud" checked>Gemini 음성</label>
 <label><input type="checkbox" id="auto" checked>자동 듣기</label>
 <label><input type="checkbox" id="headset">헤드셋 (말하면 자동 끼어들기)</label>
 <form id="form"><input id="text" placeholder="글로 입력해도 됩니다" maxlength="500"><button id="send" disabled>보내기</button></form>
@@ -56,11 +57,61 @@ function waitForCustomer() {
   if (!session || busy) return;
   idle = setTimeout(() => {
     const prompt = '듣고 있어요. 말씀해 주세요.';
-    add('bot', prompt); speak(prompt, null, false);
+    add('bot', prompt); speak(prompt, null, false, '/audio/idle');
   }, 9000);
 }
-let cancelledAt = 0, speakTimer = 0;
-function speak(text, onstart, remind = true) {
+let cancelledAt = 0, speakTimer = 0, context = null, aborter = null;
+const playing = new Set();
+const isSpeaking = () => playing.size > 0 || !!(window.speechSynthesis && speechSynthesis.speaking);
+function started(onstart, remind) {
+  if (onstart) onstart();
+  // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
+  if (remind && $('headset').checked) listen();
+}
+function ended(remind) {
+  // 스피커 메아리를 피하려고 잠깐 뒤에 듣기 시작
+  if (remind && ($('auto').checked || $('headset').checked)) {
+    setTimeout(() => { if (!busy && !isSpeaking()) listen(); }, 400);
+  }
+  if (remind) waitForCustomer();
+}
+// 서버 음성(PCM 24kHz)을 받는 대로 이어서 재생한다. 실패하면 브라우저 음성으로 읽는다.
+async function speak(text, onstart, remind = true, url = null) {
+  if (!url || !$('cloud').checked || !context) return speakLocal(text, onstart, remind);
+  const mine = aborter = new AbortController();
+  let next = 0, rest = new Uint8Array(0), first = true, last = null;
+  try {
+    const response = await fetch(url, {signal: mine.signal});
+    if (!response.ok) throw new Error(response.status);
+    const reader = response.body.getReader();
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (mine.signal.aborted) return;
+      if (done) break;
+      const bytes = new Uint8Array(rest.length + value.length);
+      bytes.set(rest); bytes.set(value, rest.length);
+      const even = bytes.length - bytes.length % 2;
+      rest = bytes.slice(even);
+      if (!even) continue;
+      const pcm = new Int16Array(bytes.buffer, 0, even / 2);
+      const buffer = context.createBuffer(1, pcm.length, 24000);
+      buffer.getChannelData(0).set(Float32Array.from(pcm, v => v / 32768));
+      const source = context.createBufferSource();
+      source.buffer = buffer; source.connect(context.destination);
+      next = Math.max(next, context.currentTime + 0.02);
+      source.start(next); next += buffer.duration;
+      playing.add(source); last = source;
+      source.onended = () => playing.delete(source);
+      if (first) { first = false; started(onstart, remind); }
+    }
+    if (last) last.onended = () => { playing.delete(last); if (!mine.signal.aborted && !playing.size) ended(remind); };
+  } catch (e) {
+    if (mine.signal.aborted) return;
+    if (first) { add('sys', 'Gemini 음성을 못 받아 브라우저 음성으로 읽어요.'); speakLocal(text, onstart, remind); }
+    else ended(remind);
+  }
+}
+function speakLocal(text, onstart, remind) {
   if (!window.speechSynthesis) return;
   // 첫 문장이 빨리 나오도록 문장 단위로 나눠 재생 목록에 넣는다
   const parts = text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& '))
@@ -69,19 +120,8 @@ function speak(text, onstart, remind = true) {
     const u = new SpeechSynthesisUtterance(part);
     u.lang = 'ko-KR'; u.rate = 1.15;
     if (voice) u.voice = voice;
-    if (i === 0) u.onstart = () => {
-      if (onstart) onstart();
-      // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
-      if (remind && $('headset').checked) listen();
-    };
-    if (i === parts.length - 1) u.onend = () => {
-      if (speechSynthesis.pending) return;
-      // 스피커 메아리를 피하려고 잠깐 뒤에 듣기 시작
-      if (remind && ($('auto').checked || $('headset').checked)) {
-        setTimeout(() => { if (!busy && !speechSynthesis.speaking) listen(); }, 400);
-      }
-      if (remind) waitForCustomer();
-    };
+    if (i === 0) u.onstart = () => started(onstart, remind);
+    if (i === parts.length - 1) u.onend = () => { if (!speechSynthesis.pending) ended(remind); };
     return u;
   });
   // Chrome은 cancel() 직후의 speak()가 늦게 시작될 수 있어 잠깐 띄운다
@@ -92,6 +132,9 @@ function speak(text, onstart, remind = true) {
 // 말하는 게 없을 때 cancel()을 부르면 다음 음성 시작이 늦어지는 경우가 있어 건너뛴다
 const silence = () => {
   clearTimeout(speakTimer);
+  if (aborter) aborter.abort();
+  playing.forEach(source => source.stop());
+  playing.clear();
   if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) {
     speechSynthesis.cancel();
     cancelledAt = performance.now();
@@ -120,22 +163,22 @@ async function send(text) {
   text = text.trim().slice(0, 500);
   if (!text || !session || busy) return;
   busy = true; quiet(); silence(); stopListening();
-  const mine = ++turn, started = performance.now();
+  const mine = ++turn, begun = performance.now(), id = session;
   const heard = recognized; recognized = null;  // 말 끝 → 인식 확정 (글 입력이면 없음)
   let filler = 0;
   add('me', text);
   // 응답이 0.3초 안에 오면 받음말 없이 바로 답한다
-  ack = setTimeout(() => speak('네.', () => { filler = performance.now() - started; }, false), 300);
+  ack = setTimeout(() => speak('네.', () => { filler = performance.now() - begun; }, false, '/audio/ack'), 300);
   try {
     const data = await post(`/sessions/${session}/messages`, {text});
     clearTimeout(ack);
     if (mine !== turn) return;
-    const replied = performance.now() - started;
+    const replied = performance.now() - begun;
     silence();  // 받음말이 아직 나오는 중이면 끊고 바로 답한다
     show(data);
     speak(data.reply, () => {
-      $('latency').textContent = (heard === null ? '' : `말 끝→인식 확정 ${heard}ms · `) + `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms · 음성 ${voiceLabel()}`;
-    });
+      $('latency').textContent = (heard === null ? '' : `말 끝→인식 확정 ${heard}ms · `) + `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - begun)}ms · 음성 ${$('cloud').checked ? 'Gemini' : voiceLabel()}`;
+    }, true, `/sessions/${id}/audio`);
   } catch (e) { connectionError(e); }
   finally { clearTimeout(ack); busy = false; }
 }
@@ -167,10 +210,11 @@ function listen() {
 }
 
 $('call').onclick = async () => {
+  context = context || new AudioContext(); context.resume();
   quiet(); clearTimeout(ack); silence(); stopListening(); turn++; busy = false; $('log').textContent = ''; $('latency').textContent = '';
   try {
     const data = await post('/sessions', {caller_id: $('caller').value});
-    session = data.session_id; enable(true); show(data); speak(data.reply);
+    session = data.session_id; enable(true); show(data); speak(data.reply, null, true, `/sessions/${data.session_id}/audio`);
   } catch (e) { connectionError(e); }
 };
 $('mic').onclick = () => { quiet(); silence(); listen(); };

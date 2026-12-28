@@ -1,0 +1,93 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import agent, tools
+from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def no_llm(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+
+def talk(phone, *lines):
+    session = agent.Session(phone)
+    replies = [agent.reply(session, line) for line in lines]
+    return session, replies
+
+
+def phone(n):
+    return f"010-0000-000{n}"
+
+
+def test_single_order():
+    session, replies = talk(phone(1), "배송조회요", "홍길동입니다")
+    assert "발뮤다 토스터기" in replies[-1] and "1234-5678-9012" in replies[-1]
+    assert session.state == "FOLLOWUP"
+    assert "1234-5678-9012" in agent.reply(session, "운송장 번호 다시 알려줘")
+    agent.reply(session, "없어요")
+    assert session.state == "CLOSED"
+
+
+def test_pick_order_without_expected_date():
+    _, replies = talk(phone(2), "언제 와요?", "김철수", "청소기요")
+    assert "이불 세트" in replies[1] and "확인되지 않습니다" in replies[2]
+
+
+def test_completed_order():
+    _, replies = talk(phone(4), "택배 어디쯤이에요?", "박민수")
+    assert "완료" in replies[-1]
+
+
+@pytest.mark.parametrize("number,lines,reason", [
+    (9, ["배송조회"], "unknown_caller"),
+    (1, ["배송조회", "김아무개", "이순신"], "identity_failed"),
+    (1, ["배송조회", "아니에요"], "identity_failed"),
+    (3, ["배송조회", "이영희"], "delayed"),
+    (1, ["분실했어요"], "delivery_problem"),
+    (4, ["배송조회", "박민수", "배송완료라는데 못 받았어요"], "delivery_problem"),
+    (1, ["반품하고 싶어요"], "out_of_scope"),
+    (1, ["취소해 주세요"], "out_of_scope"),
+    (1, ["배송조회", "홍길동", "주소가 어디로 돼 있어요?"], "out_of_scope"),
+    (1, ["상담사 연결해 주세요"], "customer_request"),
+    (1, ["음", "어"], "not_understood"),
+    (5, ["배송조회", "최지우"], "no_orders"),
+])
+def test_escalation(number, lines, reason):
+    session, _ = talk(phone(number), *lines)
+    assert session.state == "ESCALATED" and session.escalation["reason"] == reason
+
+
+def test_nothing_disclosed_before_identification():
+    _, replies = talk(phone(1), "배송조회")
+    assert "홍길동" not in replies[0] and "토스터" not in replies[0]
+
+
+def test_other_customers_order_is_refused():
+    with pytest.raises(LookupError):
+        tools.get_delivery("C1", "O2")
+
+
+def test_tool_error_escalates(monkeypatch):
+    def boom(_):
+        raise TimeoutError
+    monkeypatch.setattr(tools, "list_orders", boom)
+    session, _ = talk(phone(1), "배송조회", "홍길동")
+    assert session.escalation["reason"] == "system_error"
+
+
+def test_escalation_failure_is_not_reported_as_queued(monkeypatch):
+    monkeypatch.setattr(tools, "escalate_to_agent", lambda *a: {"ok": False, "queued": False})
+    session, replies = talk(phone(1), "상담사")
+    assert "접수했" not in replies[-1] and session.escalation["queued"] is False
+
+
+def test_rest_and_websocket():
+    client = TestClient(app)
+    started = client.post("/sessions", json={"caller_id": phone(1)}).json()
+    url = f"/sessions/{started['session_id']}/messages"
+    assert client.post(url, json={"text": "배송조회"}).json()["state"] == "IDENTIFY"
+    with client.websocket_connect(f"/ws?caller_id={phone(1)}") as ws:
+        ws.receive_json()
+        ws.send_json({"text": "상담사"})
+        assert ws.receive_json()["handoff"]["reason"] == "customer_request"

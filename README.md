@@ -1,0 +1,30 @@
+# AI 콜 상담사 PoC (배송조회)
+
+가짜 데이터만 사용합니다. 조회 전용이며 데이터를 바꾸는 기능은 없습니다.
+
+## 실행
+    python -m venv .venv
+    .venv/Scripts/python -m pip install -r requirements.txt
+    .venv/Scripts/python -m uvicorn app.main:app --port 8100
+    .venv/Scripts/python -m pytest -q
+
+`GEMINI_API_KEY`가 없으면 규칙만으로 동작합니다. 있으면 규칙이 못 잡은 발화만 Gemini로 분류합니다(`.env.example` 참고).
+고객에게 하는 말은 LLM이 만들지 않고 조회값으로 조립합니다.
+
+## API (음성/UI 연동용)
+- `POST /sessions` `{"caller_id": "010-0000-0001"}`
+- `POST /sessions/{session_id}/messages` `{"text": "배송조회요"}`
+- `WS /ws?caller_id=010-0000-0001` : 접속하면 인사가 오고, `{"text": "..."}`를 보내면 답이 옵니다.
+
+응답: `{session_id, reply, state, done, handoff}`. `handoff`는 상담사 연결 시 `{reason, customer_id, order_id, summary, queued}`.
+
+## mock 고객
+| 번호 끝 | 이름 | 상황 |
+|---|---|---|
+| 0001 | 홍길동 | 배송중 1건 |
+| 0002 | 김철수 | 배송중 2건 (하나는 예정일 없음) |
+| 0003 | 이영희 | 지연 |
+| 0004 | 박민수 | 배송완료 |
+| 0005 | 최지우 | 주문 없음 |
+
+번호 형식은 `010-0000-000N`입니다.

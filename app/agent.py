@@ -70,6 +70,9 @@ def _handle(session: Session, text: str) -> str:
         return _miss(session, "확인이 되지 않았어요. 성함을 한 번 더 말씀해 주세요.", "identity_failed")
 
     orders = tools.list_orders(session.customer_id)
+    asked = {number.upper() for number in re.findall(r"(?<![A-Za-z0-9])[Oo]\d+", text)}
+    if asked - {o["order_id"] for o in orders}:
+        return _escalate(session, "order_not_allowed", "확인된 고객님의 주문이 아니어서 조회할 수 없어요. ")
     if session.state == "ORDER_PICK":
         spoken = re.sub(r"\s", "", text)
         picked = [o for o in orders

@@ -52,6 +52,7 @@ def test_completed_order():
     (1, ["상담사 연결해 주세요"], "customer_request"),
     (1, ["음", "어"], "not_understood"),
     (5, ["배송조회", "최지우"], "no_orders"),
+    (1, ["배송조회", "홍길동", "O2 주문 배송은요?"], "order_not_allowed"),
 ])
 def test_escalation(number, lines, reason):
     session, _ = talk(phone(number), *lines)

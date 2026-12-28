@@ -107,7 +107,7 @@ def _picked(orders: list[dict], text: str) -> list[str]:
     picked = []
     for order in orders:
         name = order["product_name"]
-        negated = any(re.search(rf"{word}[가-힣]{{0,3}}?(말고|아니|아뇨)", spoken) for word in name.split())
+        negated = any(re.search(rf"{token}[가-힣]{{0,3}}?(말고|아니|아뇨)", spoken) for token in _tokens(name))
         if _mentions(spoken, name) and not negated:
             picked.append(order["order_id"])
     return picked
@@ -137,17 +137,13 @@ def _confirm_order(session: Session, orders: list[dict], text: str, intent: str)
     return _miss(session, _ask_candidate(session, orders, "맞으면 네, 아니면 아니요라고 해 주세요. "))
 
 
+def _tokens(product_name: str) -> list[str]:
+    """상품명 단어와 그 끝 3글자 이상(무선청소기 → 선청소기, 청소기)."""
+    return [word[i:] for word in product_name.split() for i in range(max(1, len(word) - 2))]
+
+
 def _mentions(spoken: str, product_name: str) -> bool:
-    """상품명 단어나 그 끝 3글자 이상(무선청소기 → 청소기)이 발화에 있으면 참."""
-    return any(word in spoken or any(word[i:] in spoken for i in range(1, len(word) - 2))
-               for word in product_name.split())
-
-
-def _mask_names(caller_id: str, text: str) -> str:
-    """이 번호로 등록된 이름은 외부 모델에 보내기 전에 가린다."""
-    for customer in tools.lookup_customers(caller_id):
-        text = re.sub(r"\s*".join(customer["name"]), "OOO", text)
-    return text
+    return any(token in spoken for token in _tokens(product_name))
 
 
 def _start_orders(session: Session) -> str:

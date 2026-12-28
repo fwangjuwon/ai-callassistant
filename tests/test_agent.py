@@ -184,3 +184,8 @@ def test_other_product_in_followup():
 def test_rejecting_current_product_by_name():
     _, replies = talk(phone(2), "배송조회", "김철수", "이불 말고요")
     assert replies[-1] == "그럼 무선청소기 말씀이세요?"
+
+
+def test_rejecting_current_product_by_short_name():
+    session, replies = talk(phone(2), "배송조회", "김철수", "아니요", "청소기 아니에요")
+    assert session.escalation["reason"] == "order_not_confirmed"

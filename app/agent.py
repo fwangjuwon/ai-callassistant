@@ -68,9 +68,9 @@ def _handle(session: Session, text: str) -> str:
     if session.state == "IDENTIFY":
         if intent in ("no", "end"):
             return _escalate(session, "identity_failed")
-        spoken = re.sub(r"\s", "", text)
+        spoken = re.sub(r"[\s.,!?~]", "", text)
         for customer in tools.lookup_customers(session.caller_id):
-            if re.fullmatch(rf"(저는|제이름은)?{customer['name']}(입니다|이에요|예요|이요|요)?[.!]?", spoken):
+            if re.fullmatch(rf"(어|응|네)*(저는|제이름은|나는|난|나|내이름은)?{customer['name']}(입니다|이에요|예요|이야|야|인데|이요|임|요)?", spoken):
                 session.customer_id, session.misses = customer["customer_id"], 0
                 return _start_orders(session)
         return _miss(session, "확인이 되지 않았어요. 성함을 한 번 더 말씀해 주세요.", "identity_failed")
@@ -107,7 +107,7 @@ def _picked(orders: list[dict], text: str) -> list[str]:
     picked = []
     for order in orders:
         name = order["product_name"]
-        negated = any(re.search(rf"{token}[가-힣]{{0,3}}?(말고|아니|아뇨)", spoken) for token in _tokens(name))
+        negated = any(re.search(rf"{token}[가-힣]{{0,3}}?(말고|아니|아뇨|아냐|아닌)", spoken) for token in _tokens(name))
         if _mentions(spoken, name) and not negated:
             picked.append(order["order_id"])
     return picked
@@ -124,7 +124,7 @@ def _confirm_order(session: Session, orders: list[dict], text: str, intent: str)
     if len(picked) == 1:
         session.misses = 0
         return _inform(session, picked[0])
-    negative = intent in ("no", "end") or bool(re.search(r"아니|아뇨|말고", text))
+    negative = intent in ("no", "end") or bool(re.search(r"아니|아뇨|아냐|아닌|말고", text))
     if negative:
         session.misses = 0
         session.candidates.pop(0)
@@ -134,7 +134,7 @@ def _confirm_order(session: Session, orders: list[dict], text: str, intent: str)
     if intent == "yes":
         session.misses = 0
         return _inform(session, session.candidates[0])
-    return _miss(session, _ask_candidate(session, orders, "맞으면 네, 아니면 아니요라고 해 주세요. "))
+    return _miss(session, _ask_candidate(session, orders, "제가 잘 못 들었어요. "))
 
 
 def _tokens(product_name: str) -> list[str]:

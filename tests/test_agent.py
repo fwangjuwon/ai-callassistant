@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import agent, tools, tts
+from app.intent import classify_rules
 from app.main import app
 
 
@@ -50,7 +51,7 @@ def test_completed_order():
     (1, ["취소해 주세요"], "out_of_scope"),
     (1, ["배송조회", "홍길동", "주소가 어디로 돼 있어요?"], "out_of_scope"),
     (1, ["상담사 연결해 주세요"], "customer_request"),
-    (1, ["음", "어"], "not_understood"),
+    (1, ["음", "저기"], "not_understood"),
     (5, ["배송조회", "최지우"], "no_orders"),
     (1, ["배송조회", "홍길동", "O2 주문 배송은요?"], "order_not_allowed"),
 ])
@@ -189,3 +190,25 @@ def test_rejecting_current_product_by_name():
 def test_rejecting_current_product_by_short_name():
     session, replies = talk(phone(2), "배송조회", "김철수", "아니요", "청소기 아니에요")
     assert session.escalation["reason"] == "order_not_confirmed"
+
+
+@pytest.mark.parametrize("answer", ["어어~~", "응~~", "어", "그래", "맞아", "ㅇㅇ", "그거야", "네네"])
+def test_casual_yes(answer):
+    session, replies = talk(phone(2), "배송조회", "김철수", answer)
+    assert "2222-3333-4444" in replies[-1] and session.state == "FOLLOWUP"
+
+
+@pytest.mark.parametrize("answer", ["아니", "아냐~", "어 아니", "아닌데", "그거 말고"])
+def test_casual_no(answer):
+    _, replies = talk(phone(2), "배송조회", "김철수", answer)
+    assert replies[-1] == "그럼 무선청소기 말씀이세요?"
+
+
+def test_casual_flow():
+    session, replies = talk(phone(2), "어", "나 김철수야", "응", "아니 없어")
+    assert session.state == "CLOSED"
+
+
+def test_sentence_starting_like_yes_is_not_yes():
+    assert classify_rules("어제 주문한 거") == "other"
+    assert classify_rules("그거 언제 와") == "delivery"

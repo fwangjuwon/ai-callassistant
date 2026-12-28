@@ -173,7 +173,7 @@ def t16():
     s = start("010-0000-0001")
     d1 = say(s["session_id"], "음")
     assert d1["state"] == "GREETING" and d1["handoff"] is None, d1
-    d2 = say(s["session_id"], "어")
+    d2 = say(s["session_id"], "저기")
     assert d2["state"] == "ESCALATED" and d2["handoff"]["reason"] == "not_understood", d2
     return d1["reply"] + " → " + d2["reply"]
 

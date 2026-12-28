@@ -16,7 +16,7 @@
 - `POST /sessions/{session_id}/messages` `{"text": "배송조회요"}`
 - `WS /ws?caller_id=010-0000-0001` : 접속하면 인사가 오고, `{"text": "..."}`를 보내면 답이 옵니다.
 
-응답: `{session_id, reply, state, done, handoff}`. `handoff`는 상담사 연결 시 `{reason, customer_id, order_id, summary, queued}`.
+응답: `{session_id, reply, state, done, handoff}`. `handoff`는 상담사 연결 시 `{reason, queued}` (고객 정보와 발화 원문은 응답에 싣지 않음).
 
 ## mock 고객
 | 번호 끝 | 이름 | 상황 |

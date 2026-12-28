@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from app import tools
-from app.intent import classify
+from app.intent import classify, classify_rules
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,8 @@ def reply(session: Session, text: str) -> str:
 
 
 def _handle(session: Session, text: str) -> str:
-    intent = classify(text)
+    # 성함 확인 단계의 발화는 외부 모델에 보내지 않는다
+    intent = classify_rules(text) if session.state == "IDENTIFY" else classify(text)
     if intent == "agent":
         return _escalate(session, "customer_request")
     if intent == "out_of_scope":

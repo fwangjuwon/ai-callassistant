@@ -92,3 +92,18 @@ def test_rest_and_websocket():
         ws.receive_json()
         ws.send_json({"text": "상담사"})
         assert ws.receive_json()["handoff"]["reason"] == "customer_request"
+
+
+def test_name_is_not_sent_to_llm(monkeypatch):
+    seen = []
+    monkeypatch.setattr(agent, "classify", lambda text: seen.append(text) or "delivery")
+    talk(phone(1), "배송조회", "홍길동")
+    assert seen == ["배송조회"]
+
+
+def test_response_handoff_has_no_customer_data():
+    client = TestClient(app)
+    sid = client.post("/sessions", json={"caller_id": phone(1)}).json()["session_id"]
+    for text in ("배송조회", "홍길동", "상담사"):
+        body = client.post(f"/sessions/{sid}/messages", json={"text": text}).json()
+    assert body["handoff"] == {"reason": "customer_request", "queued": True}

@@ -33,9 +33,16 @@ class Message(BaseModel):
     text: str = Field(max_length=500)
 
 
+def _handoff(session: agent.Session) -> dict | None:
+    """응답에는 사유와 접수 여부만 싣는다. 요약 원문과 고객 정보는 상담사 대기열로만 간다."""
+    if session.escalation is None:
+        return None
+    return {key: session.escalation[key] for key in ("reason", "queued")}
+
+
 def _view(session_id: str, session: agent.Session, text: str) -> dict:
     return {"session_id": session_id, "reply": text, "state": session.state,
-            "done": session.done, "handoff": session.escalation}
+            "done": session.done, "handoff": _handoff(session)}
 
 
 def _open(caller_id: str) -> tuple[str, agent.Session]:

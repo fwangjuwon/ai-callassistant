@@ -179,3 +179,8 @@ def test_single_order_is_not_asked():
 def test_other_product_in_followup():
     _, replies = talk(phone(2), "배송조회", "김철수", "네", "청소기는요?")
     assert "5555-6666-7777" in replies[-1]
+
+
+def test_rejecting_current_product_by_name():
+    _, replies = talk(phone(2), "배송조회", "김철수", "이불 말고요")
+    assert replies[-1] == "그럼 무선청소기 말씀이세요?"

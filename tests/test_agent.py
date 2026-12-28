@@ -192,13 +192,13 @@ def test_rejecting_current_product_by_short_name():
     assert session.escalation["reason"] == "order_not_confirmed"
 
 
-@pytest.mark.parametrize("answer", ["어어~~", "응~~", "어", "그래", "맞아", "ㅇㅇ", "그거야", "네네"])
+@pytest.mark.parametrize("answer", ["어어~~", "응~~", "어", "그래", "맞아", "ㅇㅇ", "그거야", "네네", "어어~ 응~", "아 맞아", "그건데"])
 def test_casual_yes(answer):
     session, replies = talk(phone(2), "배송조회", "김철수", answer)
     assert "2222-3333-4444" in replies[-1] and session.state == "FOLLOWUP"
 
 
-@pytest.mark.parametrize("answer", ["아니", "아냐~", "어 아니", "아닌데", "그거 말고"])
+@pytest.mark.parametrize("answer", ["아니", "아냐~", "어 아니", "아닌데", "그거 말고", "어... 아니", "아니야", "그게 아니", "됐어"])
 def test_casual_no(answer):
     _, replies = talk(phone(2), "배송조회", "김철수", answer)
     assert replies[-1] == "그럼 무선청소기 말씀이세요?"

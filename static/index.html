@@ -54,7 +54,11 @@ function speak(text, onstart, remind = true) {
   if (!window.speechSynthesis) return;
   const u = new SpeechSynthesisUtterance(text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& ')));
   u.lang = 'ko-KR'; u.rate = 1.05;
-  if (onstart) u.onstart = onstart;
+  // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
+  u.onstart = () => {
+    if (onstart) onstart();
+    if (remind && $('headset').checked) listen();
+  };
   u.onend = () => {
     if (speechSynthesis.pending) return;
     if ($('headset').checked) listen();
@@ -89,17 +93,19 @@ async function send(text) {
   const mine = ++turn, started = performance.now();
   let filler = 0;
   add('me', text);
-  speak('네, 확인해 볼게요.', () => { filler = performance.now() - started; }, false);
+  // 응답이 0.3초 안에 오면 받음말 없이 바로 답한다
+  const ack = setTimeout(() => speak('네, 확인해 볼게요.', () => { filler = performance.now() - started; }, false), 300);
   try {
     const data = await post(`/sessions/${session}/messages`, {text});
+    clearTimeout(ack);
     if (mine !== turn) return;
     const replied = performance.now() - started;
     show(data);
     speak(data.reply, () => {
-      $('latency').textContent = `받음말까지 ${Math.round(filler)}ms · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms`;
+      $('latency').textContent = `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms`;
     });
   } catch (e) { connectionError(e); }
-  finally { busy = false; }
+  finally { clearTimeout(ack); busy = false; }
 }
 
 function listen() {

@@ -34,7 +34,7 @@ button,select,input{font-size:15px;padding:6px 10px;margin:4px 2px}
 <script>
 const $ = id => document.getElementById(id);
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let session = null, busy = false, listening = null, turn = 0, idle = 0;
+let session = null, busy = false, listening = null, turn = 0, idle = 0, ack = 0;
 
 function add(kind, text) {
   const p = document.createElement('p');
@@ -53,7 +53,10 @@ function waitForCustomer() {
 function speak(text, onstart, remind = true) {
   if (!window.speechSynthesis) return;
   const u = new SpeechSynthesisUtterance(text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& ')));
-  u.lang = 'ko-KR'; u.rate = 1.05;
+  u.lang = 'ko-KR'; u.rate = 1.15;
+  // 네트워크 음성은 시작이 늦어서, 이 PC에 깔린 한국어 음성이 있으면 그것을 쓴다
+  const local = speechSynthesis.getVoices().find(v => v.lang.startsWith('ko') && v.localService);
+  if (local) u.voice = local;
   // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
   u.onstart = () => {
     if (onstart) onstart();
@@ -94,12 +97,13 @@ async function send(text) {
   let filler = 0;
   add('me', text);
   // 응답이 0.3초 안에 오면 받음말 없이 바로 답한다
-  const ack = setTimeout(() => speak('네, 확인해 볼게요.', () => { filler = performance.now() - started; }, false), 300);
+  ack = setTimeout(() => speak('네, 확인해 볼게요.', () => { filler = performance.now() - started; }, false), 300);
   try {
     const data = await post(`/sessions/${session}/messages`, {text});
     clearTimeout(ack);
     if (mine !== turn) return;
     const replied = performance.now() - started;
+    silence();  // 받음말이 아직 나오는 중이면 끊고 바로 답한다
     show(data);
     speak(data.reply, () => {
       $('latency').textContent = `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms`;
@@ -129,7 +133,7 @@ function listen() {
 }
 
 $('call').onclick = async () => {
-  quiet(); silence(); stopListening(); turn++; busy = false; $('log').textContent = ''; $('latency').textContent = '';
+  quiet(); clearTimeout(ack); silence(); stopListening(); turn++; busy = false; $('log').textContent = ''; $('latency').textContent = '';
   try {
     const data = await post('/sessions', {caller_id: $('caller').value});
     session = data.session_id; enable(true); show(data); speak(data.reply);

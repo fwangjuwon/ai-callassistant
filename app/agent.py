@@ -19,6 +19,7 @@ class Session:
     misses: int = 0
     escalation: dict | None = None
     last_reply: str = ""
+    candidates: list[str] = field(default_factory=list)  # 확인 대기 중인 주문 (앞이 지금 묻는 것)
     history: list[str] = field(default_factory=list)
 
     @property
@@ -79,13 +80,7 @@ def _handle(session: Session, text: str) -> str:
     if asked - {o["order_id"] for o in orders}:
         return _escalate(session, "order_not_allowed", "확인된 고객님의 주문이 아니어서 조회할 수 없어요. ")
     if session.state == "ORDER_PICK":
-        spoken = re.sub(r"\s", "", text)
-        picked = [o for o in orders
-                  if _mentions(spoken, o["product_name"])]
-        if len(picked) == 1:
-            session.misses = 0
-            return _inform(session, picked[0]["order_id"])
-        return _miss(session, f"{_names(orders)} 중 어느 상품인지 상품명으로 말씀해 주세요.")
+        return _confirm_order(session, orders, text, intent)
 
     # FOLLOWUP
     if intent in ("end", "no"):
@@ -97,9 +92,49 @@ def _handle(session: Session, text: str) -> str:
     if intent == "delivery":
         session.misses = 0
         return _start_orders(session)
+    picked = _picked(orders, text)
+    if len(picked) == 1:
+        session.misses = 0
+        return _inform(session, picked[0])
     if intent == "yes":
         return "네, 말씀해 주세요."
     return _miss(session, "배송에 대해 더 궁금한 점 있으세요?")
+
+
+def _picked(orders: list[dict], text: str) -> list[str]:
+    """발화에서 상품을 직접 말한 주문. '이불 말고'처럼 부정한 상품은 뺀다."""
+    spoken = re.sub(r"\s", "", text)
+    picked = []
+    for order in orders:
+        name = order["product_name"]
+        negated = any(re.search(rf"{word}[가-힣]{{0,3}}?(말고|아니|아뇨)", spoken) for word in name.split())
+        if _mentions(spoken, name) and not negated:
+            picked.append(order["order_id"])
+    return picked
+
+
+def _ask_candidate(session: Session, orders: list[dict], prefix: str = "") -> str:
+    name = next(o["product_name"] for o in orders if o["order_id"] == session.candidates[0])
+    return f"{prefix}{name} 말씀이세요?"
+
+
+def _confirm_order(session: Session, orders: list[dict], text: str, intent: str) -> str:
+    """고르게 하지 않고 후보를 하나씩 확인한다."""
+    picked = _picked(orders, text)
+    if len(picked) == 1:
+        session.misses = 0
+        return _inform(session, picked[0])
+    negative = intent in ("no", "end") or bool(re.search(r"아니|아뇨|말고", text))
+    if negative:
+        session.misses = 0
+        session.candidates.pop(0)
+        if not session.candidates:
+            return _escalate(session, "order_not_confirmed", "찾으시는 주문을 확인하지 못했어요. ")
+        return _ask_candidate(session, orders, "그럼 ")
+    if intent == "yes":
+        session.misses = 0
+        return _inform(session, session.candidates[0])
+    return _miss(session, _ask_candidate(session, orders, "맞으면 네, 아니면 아니요라고 해 주세요. "))
 
 
 def _mentions(spoken: str, product_name: str) -> bool:
@@ -115,10 +150,6 @@ def _mask_names(caller_id: str, text: str) -> str:
     return text
 
 
-def _names(orders: list[dict]) -> str:
-    return ", ".join(o["product_name"] for o in orders)
-
-
 def _start_orders(session: Session) -> str:
     orders = tools.list_orders(session.customer_id)
     if not orders:
@@ -127,7 +158,12 @@ def _start_orders(session: Session) -> str:
     if len(shipping) == 1:
         return _inform(session, shipping[0]["order_id"])
     session.state = "ORDER_PICK"
-    return f"최근 주문하신 상품이 {_names(shipping)} {len(shipping)}건인데, 어느 상품일까요?"
+    today = date.today().isoformat()
+    # 예정일이 지난 주문을 먼저 묻는다 (문의했을 가능성이 가장 높다)
+    delayed = {o["order_id"] for o in shipping
+               if (tools.get_delivery(session.customer_id, o["order_id"])["expected_date"] or today) < today}
+    session.candidates = sorted((o["order_id"] for o in shipping), key=lambda oid: oid not in delayed)
+    return _ask_candidate(session, orders)
 
 
 def _inform(session: Session, order_id: str) -> str:

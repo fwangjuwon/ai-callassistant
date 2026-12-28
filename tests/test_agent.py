@@ -147,3 +147,35 @@ def test_audio_reads_only_session_reply_and_fixed_phrases(monkeypatch):
 
 def test_fixed_greeting_matches_agent():
     assert tts.FIXED["greet"] == agent.greet()
+
+
+def test_two_orders_are_confirmed_one_by_one():
+    session, replies = talk(phone(2), "배송조회", "김철수", "아니요", "네")
+    assert replies[1] == "이불 세트 말씀이세요?"
+    assert replies[2] == "그럼 무선청소기 말씀이세요?"
+    assert "5555-6666-7777" in replies[3] and session.state == "FOLLOWUP"
+
+
+@pytest.mark.parametrize("answer,tracking", [
+    ("네", "2222-3333-4444"),
+    ("아니, 무선청소기요", "5555-6666-7777"),
+    ("이불 말고 청소기요", "5555-6666-7777"),
+])
+def test_direct_answers(answer, tracking):
+    _, replies = talk(phone(2), "배송조회", "김철수", answer)
+    assert tracking in replies[-1]
+
+
+def test_all_candidates_rejected():
+    session, _ = talk(phone(2), "배송조회", "김철수", "아니요", "아니요")
+    assert session.escalation["reason"] == "order_not_confirmed"
+
+
+def test_single_order_is_not_asked():
+    _, replies = talk(phone(4), "배송조회", "박민수")
+    assert "말씀이세요" not in replies[-1] and "1111-2222-3333" in replies[-1]
+
+
+def test_other_product_in_followup():
+    _, replies = talk(phone(2), "배송조회", "김철수", "네", "청소기는요?")
+    assert "5555-6666-7777" in replies[-1]

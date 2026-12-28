@@ -54,7 +54,7 @@ def t02():
     say(s["session_id"], "언제 와요?")
     d1 = say(s["session_id"], "김철수")
     assert d1["state"] == "ORDER_PICK", d1
-    assert "이불 세트" in d1["reply"] and "무선청소기" in d1["reply"], d1
+    assert d1["reply"] == "이불 세트 말씀이세요?", d1  # v2: 고르게 하지 않고 하나씩 확인
     d2 = say(s["session_id"], "청소기요")
     assert "무선청소기" in d2["reply"] and "5555-6666-7777" in d2["reply"], d2
     assert d2["state"] == "FOLLOWUP", d2

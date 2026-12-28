@@ -93,6 +93,8 @@ def _handle(session: Session, text: str) -> str:
     if intent == "delivery":
         session.misses = 0
         return _start_orders(session)
+    if intent == "yes":
+        return "네, 말씀해 주세요."
     return _miss(session, "배송에 대해 더 궁금한 점 있으세요?")
 
 

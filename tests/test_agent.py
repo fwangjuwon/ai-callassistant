@@ -107,3 +107,16 @@ def test_response_handoff_has_no_customer_data():
     for text in ("배송조회", "홍길동", "상담사"):
         body = client.post(f"/sessions/{sid}/messages", json={"text": text}).json()
     assert body["handoff"] == {"reason": "customer_request", "queued": True}
+
+
+def test_yes_in_followup_is_not_a_miss():
+    session, replies = talk(phone(1), "배송조회", "홍길동", "네", "네")
+    assert session.state == "FOLLOWUP" and replies[-1] == "네, 말씀해 주세요."
+
+
+def test_cors_allows_local_ui_only():
+    client = TestClient(app)
+    for origin, allowed in (("http://localhost:5173", True), ("https://example.com", False)):
+        response = client.options("/sessions", headers={
+            "Origin": origin, "Access-Control-Request-Method": "POST"})
+        assert (response.headers.get("access-control-allow-origin") == origin) is allowed

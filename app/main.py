@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 
@@ -22,6 +23,13 @@ _load_env()
 from app import agent  # noqa: E402
 
 app = FastAPI(title="emma cs agent (mock)")
+# 기본은 이 PC의 다른 포트에서 띄운 UI만 허용. 다른 주소면 CORS_ORIGIN_REGEX로 지정.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX", r"https?://(localhost|127\.0\.0\.1)(:\d+)?"),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 SESSIONS: dict[str, agent.Session] = {}
 
 

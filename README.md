@@ -18,6 +18,8 @@
 
 응답: `{session_id, reply, state, done, handoff}`. `handoff`는 상담사 연결 시 `{reason, queued}` (고객 정보와 발화 원문은 응답에 싣지 않음).
 
+브라우저 UI는 기본으로 `localhost`/`127.0.0.1`의 모든 포트에서 REST 호출이 됩니다. 다른 주소는 `CORS_ORIGIN_REGEX`로 지정합니다.
+
 ## mock 고객
 | 번호 끝 | 이름 | 상황 |
 |---|---|---|

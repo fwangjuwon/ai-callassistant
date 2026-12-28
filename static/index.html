@@ -43,6 +43,14 @@ function add(kind, text) {
   $('log').append(p); $('log').scrollTop = $('log').scrollHeight;
 }
 const quiet = () => clearTimeout(idle);
+// 음성 목록은 늦게 채워지므로 화면을 열 때 미리 불러 둔다
+let voice = null;
+function pickVoice() {
+  const korean = speechSynthesis.getVoices().filter(v => v.lang.startsWith('ko'));
+  voice = korean.find(v => v.localService) || korean[0] || null;
+}
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+const voiceLabel = () => voice ? `${voice.name} (${voice.localService ? '이 PC' : '네트워크'})` : '기본 음성';
 function waitForCustomer() {
   quiet();
   if (!session || busy) return;
@@ -56,8 +64,7 @@ function speak(text, onstart, remind = true) {
   const u = new SpeechSynthesisUtterance(text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& ')));
   u.lang = 'ko-KR'; u.rate = 1.15;
   // 네트워크 음성은 시작이 늦어서, 이 PC에 깔린 한국어 음성이 있으면 그것을 쓴다
-  const local = speechSynthesis.getVoices().find(v => v.lang.startsWith('ko') && v.localService);
-  if (local) u.voice = local;
+  if (voice) u.voice = voice;
   // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
   u.onstart = () => {
     if (onstart) onstart();
@@ -73,7 +80,10 @@ function speak(text, onstart, remind = true) {
   };
   speechSynthesis.speak(u);
 }
-const silence = () => window.speechSynthesis && speechSynthesis.cancel();
+// 말하는 게 없을 때 cancel()을 부르면 다음 음성 시작이 늦어지는 경우가 있어 건너뛴다
+const silence = () => {
+  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+};
 function enable(on) { $('mic').disabled = !on || !Recognition; $('send').disabled = !on; }
 
 async function post(url, body) {
@@ -111,7 +121,7 @@ async function send(text) {
     silence();  // 받음말이 아직 나오는 중이면 끊고 바로 답한다
     show(data);
     speak(data.reply, () => {
-      $('latency').textContent = (heard === null ? '' : `말 끝→인식 확정 ${heard}ms · `) + `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms`;
+      $('latency').textContent = (heard === null ? '' : `말 끝→인식 확정 ${heard}ms · `) + `${filler ? `받음말까지 ${Math.round(filler)}ms` : '받음말 생략'} · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms · 음성 ${voiceLabel()}`;
     });
   } catch (e) { connectionError(e); }
   finally { clearTimeout(ack); busy = false; }

@@ -59,30 +59,43 @@ function waitForCustomer() {
     add('bot', prompt); speak(prompt, null, false);
   }, 9000);
 }
+let cancelledAt = 0, speakTimer = 0;
 function speak(text, onstart, remind = true) {
   if (!window.speechSynthesis) return;
-  const u = new SpeechSynthesisUtterance(text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& ')));
-  u.lang = 'ko-KR'; u.rate = 1.15;
-  // 네트워크 음성은 시작이 늦어서, 이 PC에 깔린 한국어 음성이 있으면 그것을 쓴다
-  if (voice) u.voice = voice;
-  // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
-  u.onstart = () => {
-    if (onstart) onstart();
-    if (remind && $('headset').checked) listen();
-  };
-  u.onend = () => {
-    if (speechSynthesis.pending) return;
-    // 스피커 메아리를 피하려고 잠깐 뒤에 듣기 시작
-    if (remind && ($('auto').checked || $('headset').checked)) {
-      setTimeout(() => { if (!busy && !speechSynthesis.speaking) listen(); }, 400);
-    }
-    if (remind) waitForCustomer();
-  };
-  speechSynthesis.speak(u);
+  // 첫 문장이 빨리 나오도록 문장 단위로 나눠 재생 목록에 넣는다
+  const parts = text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& '))
+    .split(/(?<=[.?!])\s+/);
+  const queue = parts.map((part, i) => {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = 'ko-KR'; u.rate = 1.15;
+    if (voice) u.voice = voice;
+    if (i === 0) u.onstart = () => {
+      if (onstart) onstart();
+      // 헤드셋이면 답변이 나오는 동안에도 듣는다 (받음말은 remind=false 라 제외)
+      if (remind && $('headset').checked) listen();
+    };
+    if (i === parts.length - 1) u.onend = () => {
+      if (speechSynthesis.pending) return;
+      // 스피커 메아리를 피하려고 잠깐 뒤에 듣기 시작
+      if (remind && ($('auto').checked || $('headset').checked)) {
+        setTimeout(() => { if (!busy && !speechSynthesis.speaking) listen(); }, 400);
+      }
+      if (remind) waitForCustomer();
+    };
+    return u;
+  });
+  // Chrome은 cancel() 직후의 speak()가 늦게 시작될 수 있어 잠깐 띄운다
+  clearTimeout(speakTimer);
+  const wait = Math.max(0, cancelledAt + 80 - performance.now());
+  speakTimer = setTimeout(() => queue.forEach(u => speechSynthesis.speak(u)), wait);
 }
 // 말하는 게 없을 때 cancel()을 부르면 다음 음성 시작이 늦어지는 경우가 있어 건너뛴다
 const silence = () => {
-  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+  clearTimeout(speakTimer);
+  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) {
+    speechSynthesis.cancel();
+    cancelledAt = performance.now();
+  }
 };
 function enable(on) { $('mic').disabled = !on || !Recognition; $('send').disabled = !on; }
 

@@ -28,6 +28,7 @@ button,select,input{font-size:15px;padding:6px 10px;margin:4px 2px}
 <div id="log" aria-live="polite"></div>
 <button id="mic" disabled>🎤 말하기</button>
 <button id="stop">⏹ 말 끊기</button>
+<label><input type="checkbox" id="auto" checked>자동 듣기</label>
 <label><input type="checkbox" id="headset">헤드셋 (말하면 자동 끼어들기)</label>
 <form id="form"><input id="text" placeholder="글로 입력해도 됩니다" maxlength="500"><button id="send" disabled>보내기</button></form>
 <p id="latency" class="sys"></p>
@@ -64,7 +65,10 @@ function speak(text, onstart, remind = true) {
   };
   u.onend = () => {
     if (speechSynthesis.pending) return;
-    if ($('headset').checked) listen();
+    // 스피커 메아리를 피하려고 잠깐 뒤에 듣기 시작
+    if (remind && ($('auto').checked || $('headset').checked)) {
+      setTimeout(() => { if (!busy && !speechSynthesis.speaking) listen(); }, 400);
+    }
     if (remind) waitForCustomer();
   };
   speechSynthesis.speak(u);
@@ -97,7 +101,7 @@ async function send(text) {
   let filler = 0;
   add('me', text);
   // 응답이 0.3초 안에 오면 받음말 없이 바로 답한다
-  ack = setTimeout(() => speak('네, 확인해 볼게요.', () => { filler = performance.now() - started; }, false), 300);
+  ack = setTimeout(() => speak('네.', () => { filler = performance.now() - started; }, false), 300);
   try {
     const data = await post(`/sessions/${session}/messages`, {text});
     clearTimeout(ack);
@@ -127,6 +131,7 @@ function listen() {
     const why = {'not-allowed': '마이크 권한이 거부됐어요.', 'audio-capture': '마이크 장치를 찾지 못했어요.'}[e.error] || `마이크 오류: ${e.error}.`;
     add('sys', why + ' 아래 입력창에 글로 입력해 주세요.');
     $('headset').checked = false;
+    $('auto').checked = false;
   };
   rec.onend = () => { listening = null; $('mic').textContent = '🎤 말하기'; };
   listening = rec; $('mic').textContent = '듣는 중…'; rec.start();

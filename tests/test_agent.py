@@ -130,4 +130,4 @@ def test_registered_name_is_masked_before_llm(monkeypatch):
 
 
 def test_demo_page_is_served():
-    assert "전화 걸기" in TestClient(app).get("/").text
+    assert "통화 시작" in TestClient(app).get("/").text

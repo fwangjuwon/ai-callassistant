@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 배송조회 상담 데모</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+#log{border:1px solid #ccc;border-radius:8px;height:360px;overflow:auto;padding:8px}
+.me{text-align:right;color:#1a4fb4}.bot{color:#222}.sys{color:#888;font-size:13px}
+button,select,input{font-size:15px;padding:6px 10px;margin:4px 2px}
+#text{width:60%}
+</style>
+</head>
+<body>
+<h2>AI 배송조회 상담 데모</h2>
+<p class="sys">가짜 데이터 · 모의 인증(성함 대조). Chrome 음성 인식은 음성을 Google 서버로 보냅니다.</p>
+<label>발신번호
+<select id="caller">
+<option value="010-0000-0001">0001 홍길동 (1건)</option>
+<option value="010-0000-0002">0002 김철수 (2건)</option>
+<option value="010-0000-0003">0003 이영희 (지연)</option>
+<option value="010-0000-0004">0004 박민수 (완료)</option>
+<option value="010-0000-0005">0005 최지우 (주문 없음)</option>
+<option value="010-0000-9999">미등록 번호</option>
+</select></label>
+<button id="call">전화 걸기</button>
+<div id="log" aria-live="polite"></div>
+<button id="mic" disabled>🎤 말하기</button>
+<button id="stop">⏹ 말 끊기</button>
+<label><input type="checkbox" id="headset">헤드셋 (말하면 자동 끼어들기)</label>
+<form id="form"><input id="text" placeholder="글로 입력해도 됩니다" maxlength="500"><button id="send" disabled>보내기</button></form>
+<p id="latency" class="sys"></p>
+<script>
+const $ = id => document.getElementById(id);
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let session = null, busy = false, listening = null, turn = 0;
+
+function add(kind, text) {
+  const p = document.createElement('p');
+  p.className = kind; p.textContent = text;
+  $('log').append(p); $('log').scrollTop = $('log').scrollHeight;
+}
+function speak(text, onstart) {
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text.replace(/\d{4}-\d{4}-\d{4}/g, n => n.replace(/-/g, ', ').replace(/\d/g, '$& ')));
+  u.lang = 'ko-KR'; u.rate = 1.05;
+  if (onstart) u.onstart = onstart;
+  u.onend = () => { if ($('headset').checked && !speechSynthesis.pending) listen(); };
+  speechSynthesis.speak(u);
+}
+const silence = () => window.speechSynthesis && speechSynthesis.cancel();
+function enable(on) { $('mic').disabled = !on || !Recognition; $('send').disabled = !on; }
+
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function show(data) {
+  add('bot', data.reply);
+  if (data.handoff) add('sys', `상담사 연결: ${data.handoff.reason} (접수 ${data.handoff.queued ? '성공' : '실패'})`);
+  if (data.done) { add('sys', '통화 종료'); session = null; enable(false); stopListening(); }
+}
+function stopListening() { if (listening) { listening.onend = null; listening.abort(); listening = null; $('mic').textContent = '🎤 말하기'; } }
+
+async function send(text) {
+  text = text.trim().slice(0, 500);
+  if (!text || !session || busy) return;
+  busy = true; silence(); stopListening();
+  const mine = ++turn, started = performance.now();
+  let filler = 0;
+  add('me', text);
+  speak('네.', () => { filler = performance.now() - started; });
+  try {
+    const data = await post(`/sessions/${session}/messages`, {text});
+    if (mine !== turn) return;
+    const replied = performance.now() - started;
+    show(data);
+    speak(data.reply, () => {
+      $('latency').textContent = `받음말까지 ${Math.round(filler)}ms · 서버 응답 ${Math.round(replied)}ms · 답변 음성 시작 ${Math.round(performance.now() - started)}ms`;
+    });
+  } catch (e) { add('sys', '서버 오류: ' + e.message); }
+  finally { busy = false; }
+}
+
+function listen() {
+  if (!Recognition || !session || listening) return;
+  const rec = new Recognition();
+  rec.lang = 'ko-KR'; rec.interimResults = true;
+  rec.onresult = e => {
+    const result = e.results[e.results.length - 1];
+    if ($('headset').checked) silence();
+    if (result.isFinal) send(result[0].transcript);
+  };
+  rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') add('sys', '마이크 오류: ' + e.error); };
+  rec.onend = () => { listening = null; $('mic').textContent = '🎤 말하기'; };
+  listening = rec; $('mic').textContent = '듣는 중…'; rec.start();
+}
+
+$('call').onclick = async () => {
+  silence(); stopListening(); turn++; busy = false; $('log').textContent = ''; $('latency').textContent = '';
+  try {
+    const data = await post('/sessions', {caller_id: $('caller').value});
+    session = data.session_id; enable(true); show(data); speak(data.reply);
+  } catch (e) { add('sys', '서버 오류: ' + e.message); }
+};
+$('mic').onclick = () => { silence(); listen(); };
+$('stop').onclick = silence;
+$('form').onsubmit = e => { e.preventDefault(); send($('text').value); $('text').value = ''; };
+if (!Recognition) add('sys', '이 브라우저는 음성 인식을 지원하지 않습니다. Chrome을 쓰거나 글로 입력하세요.');
+</script>
+</body>
+</html>

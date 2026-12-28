@@ -11,6 +11,10 @@
 `GEMINI_API_KEY`가 없으면 규칙만으로 동작합니다. 있으면 규칙이 못 잡은 발화만 Gemini로 분류합니다(`.env.example` 참고).
 고객에게 하는 말은 LLM이 만들지 않고 조회값으로 조립합니다.
 
+## 음성 데모
+서버를 띄우고 Chrome에서 http://localhost:8100 을 엽니다. 번호를 고르고 "전화 걸기" 후 "말하기"를 누릅니다.
+스피커 사용 시에는 "말 끊기" 버튼으로 끼어듭니다. 헤드셋이면 체크 후 말로 끼어들 수 있습니다.
+
 ## API (음성/UI 연동용)
 - `POST /sessions` `{"caller_id": "010-0000-0001"}`
 - `POST /sessions/{session_id}/messages` `{"text": "배송조회요"}`

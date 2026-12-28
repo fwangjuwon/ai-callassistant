@@ -42,7 +42,10 @@ def reply(session: Session, text: str) -> str:
 
 def _handle(session: Session, text: str) -> str:
     # 성함 확인 단계의 발화는 외부 모델에 보내지 않는다
-    intent = classify_rules(text) if session.state == "IDENTIFY" else classify(text)
+    if session.state == "IDENTIFY":
+        intent = classify_rules(text)
+    else:
+        intent = classify(_mask_names(session.caller_id, text))
     if intent == "agent":
         return _escalate(session, "customer_request")
     if intent == "out_of_scope":
@@ -102,6 +105,13 @@ def _mentions(spoken: str, product_name: str) -> bool:
     """상품명 단어나 그 끝 3글자 이상(무선청소기 → 청소기)이 발화에 있으면 참."""
     return any(word in spoken or any(word[i:] in spoken for i in range(1, len(word) - 2))
                for word in product_name.split())
+
+
+def _mask_names(caller_id: str, text: str) -> str:
+    """이 번호로 등록된 이름은 외부 모델에 보내기 전에 가린다."""
+    for customer in tools.lookup_customers(caller_id):
+        text = re.sub(r"\s*".join(customer["name"]), "OOO", text)
+    return text
 
 
 def _names(orders: list[dict]) -> str:

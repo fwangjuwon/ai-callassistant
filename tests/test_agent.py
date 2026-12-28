@@ -120,3 +120,14 @@ def test_cors_allows_local_ui_only():
         response = client.options("/sessions", headers={
             "Origin": origin, "Access-Control-Request-Method": "POST"})
         assert (response.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_registered_name_is_masked_before_llm(monkeypatch):
+    seen = []
+    monkeypatch.setattr(agent, "classify", lambda text: seen.append(text) or "delivery")
+    talk(phone(1), "홍 길동인데요")
+    assert seen == ["OOO인데요"]
+
+
+def test_demo_page_is_served():
+    assert "전화 걸기" in TestClient(app).get("/").text

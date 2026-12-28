@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 
@@ -57,6 +58,11 @@ def _open(caller_id: str) -> tuple[str, agent.Session]:
     session_id = uuid.uuid4().hex
     SESSIONS[session_id] = agent.Session(caller_id)
     return session_id, SESSIONS[session_id]
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(Path(__file__).resolve().parent.parent / "static" / "index.html")
 
 
 @app.post("/sessions")
